@@ -1,11 +1,11 @@
-# Push a tag vX.Y.Z (equal to package.json's version) to stage a release on npm.
+# Publish a GitHub release tagged vX.Y.Z (equal to package.json's version) to stage it on npm.
 # Trusted publishing: no npm token is stored anywhere. The package is staged with
 # provenance and goes live only after the maintainer approves it on npmjs.com
 # with their second factor.
 name: Release
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
 permissions:
   contents: read
 jobs:
