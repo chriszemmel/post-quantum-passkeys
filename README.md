@@ -7,6 +7,10 @@ Today every passkey signs with ES256, which a large quantum computer will break.
 library adds a second signature with **ML-DSA-44** (NIST FIPS 204) and hides the ES256 key
 from your database. It runs next to your WebAuthn library; users see no difference.
 
+> **Status: 0.1, early.** Tested end to end in Chromium with a virtual passkey and against
+> OpenSSL. Not yet confirmed on real devices (iPhone, Android, Windows Hello, security keys):
+> reports are welcome in the issues.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.png">
   <img src="assets/hero-light.png" alt="ES256 + ML-DSA-44: the passkey signs as always and answers a PRF secret, the browser turns it into an ML-DSA-44 key and signs the same login, the server checks both signatures and stores only hashes">
