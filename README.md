@@ -49,8 +49,8 @@ Not for you, or not yet:
 
 **1. Hide the key.** A quantum computer can forge an ES256 signature only if it knows the
 public key, and today every website keeps those keys in its database. This library stores
-only a **hash** of each key. At login it recomputes the key from the signature (standard
-ECDSA public key recovery, SEC 1 section 4.1.6, the same trick Bitcoin addresses use), checks
+only a **hash** of each ES256 key. At login it recomputes the key from the signature (standard
+ECDSA public key recovery, SEC 1 section 4.1.6, like Ethereum's `ecrecover`), checks
 it against the hash and throws it away. A stolen database gives an attacker nothing to
 compute a private key from.
 
