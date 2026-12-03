@@ -1,0 +1,3 @@
+wycheproof-ecdsa-p256-sha256.json is testvectors_v1/ecdsa_secp256r1_sha256_test.json from
+Project Wycheproof (https://github.com/C2SP/wycheproof), licensed under the Apache License,
+Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). It is used unmodified.

@@ -1,0 +1,50 @@
+{
+  "name": "post-quantum-passkeys",
+  "version": "0.1.0",
+  "description": "Post-quantum protection for the passkeys people already have: every login also carries an ML-DSA-44 signature from a key derived in the browser from the passkey's PRF, and the server keeps only hashes. Next to any WebAuthn library.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Chris Zemmel",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chriszemmel/post-quantum-passkeys.git"
+  },
+  "homepage": "https://github.com/chriszemmel/post-quantum-passkeys#readme",
+  "bugs": {
+    "url": "https://github.com/chriszemmel/post-quantum-passkeys/issues"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./browser": "./src/browser.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "test:browser": "node test/browser.e2e.js"
+  },
+  "files": [
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "passkeys",
+    "post-quantum",
+    "quantum-safe",
+    "webauthn",
+    "fido2",
+    "ml-dsa",
+    "fips-204",
+    "prf",
+    "hmac-secret",
+    "pqc"
+  ],
+  "devDependencies": {
+    "@simplewebauthn/server": "13.3.3"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1"
+  }
+}

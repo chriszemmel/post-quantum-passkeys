@@ -1,0 +1,2 @@
+localhost.crt and localhost.key are a self-signed certificate for "localhost",
+made only for the TLS tests. Not a secret and not used anywhere else.
