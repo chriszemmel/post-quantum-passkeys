@@ -42,7 +42,7 @@
     "pqc"
   ],
   "devDependencies": {
-    "@simplewebauthn/server": "13.3.3"
+    "@simplewebauthn/server": "^14.1.0"
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1"
