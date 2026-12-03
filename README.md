@@ -7,9 +7,9 @@ Today every passkey signs with ES256, which a large quantum computer will break.
 library adds a second signature with **ML-DSA-44** (NIST FIPS 204) and hides the ES256 key
 from your database. It runs next to your WebAuthn library; users see no difference.
 
-> **Status: 0.1, early.** Tested end to end in Chromium with a virtual passkey and against
-> OpenSSL. Not yet confirmed on real devices (iPhone, Android, Windows Hello, security keys):
-> reports are welcome in the issues.
+> **Status: 0.1, early.** Tested end to end in Chromium with a virtual passkey, against
+> OpenSSL, and by hand on iPhone, Android and Windows ([results](#on-real-devices)).
+> Reports from other devices are welcome in the issues.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.png">
@@ -205,6 +205,22 @@ npm run test:browser   # Chromium + virtual passkey with PRF + SimpleWebAuthn
   formula, a skipped hash or signature check, an ML-DSA key that can be replaced, a PRF
   answer sent to the server, a login without user verification, and more). All 47 turn the
   suite red.
+
+### On real devices
+
+Tested by hand on 2026-12-03 with a test page that runs this package next to SimpleWebAuthn
+on a real server. Each passkey was created and then used to log in; every login passed both
+the ES256 and the ML-DSA-44 check, with the same ML-DSA key as at creation.
+
+| Device | Browser | Passkey stored in | Result |
+|---|---|---|---|
+| iPhone, iOS 27.2.1 | Safari | iCloud Keychain | ✓ PRF at creation and at every login |
+| Windows PC | Edge, with the iPhone's passkey over a QR code | iCloud Keychain, cross-device | ✓ same ML-DSA key as on the iPhone |
+| Windows PC | Brave | Windows Hello | ✓ |
+| Xiaomi 21091116UG, Android 13 | Chrome | Google Password Manager | ✓ |
+
+Not tested yet: a Mac with a passkey synced over iCloud, Firefox, and hardware security keys
+(USB, NFC).
 
 Node 22+, browsers with WebAuthn PRF. Two tests need a newer runtime and are skipped
 below it: the post-quantum TLS test (Node 22.20+) and the OpenSSL cross-check (Node 24.7+).
