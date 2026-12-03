@@ -16,6 +16,26 @@ from your database. It runs next to your WebAuthn library; users see no differen
   <img src="assets/hero-light.png" alt="ES256 + ML-DSA-44: the passkey signs as always and answers a PRF secret, the browser turns it into an ML-DSA-44 key and signs the same login, the server checks both signatures and stores only hashes">
 </picture>
 
+## Who should use it
+
+- **Sites whose accounts must stay safe for years:** banking, health, government, legal,
+  crypto exchanges and wallets, password managers, admin consoles. Passkeys live for years,
+  and a database leaked today can be cracked later.
+- **Teams that must show a post-quantum plan:** NIST deprecates ECDSA (the math behind ES256)
+  in 2030 and disallows it in 2035; the EU wants critical systems moved by 2030. This
+  protects passkey logins now, with the passkeys users already have.
+- **Anyone already on passkeys** with a JavaScript server (SimpleWebAuthn or any other
+  WebAuthn library). It adds a few lines next to the code you have.
+
+Not for you, or not yet:
+
+- **If your users' accounts are worth little or short-lived**, plain passkeys are enough
+  today; no quantum computer can break them yet.
+- **If you need a certified solution** (FIPS validation, an external audit): this is
+  version 0.1 and has neither.
+- **If many of your users' browsers lack the PRF extension** (see [What it does not do](#what-it-does-not-do)),
+  they log in as before, but without the post-quantum signature.
+
 ## How it works, in two layers
 
 **1. Hide the key.** A quantum computer can forge an ES256 signature only if it knows the
