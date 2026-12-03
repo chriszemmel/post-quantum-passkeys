@@ -1,6 +1,6 @@
 {
   "name": "post-quantum-passkeys",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Post-quantum protection for the passkeys people already have: every login also carries an ML-DSA-44 signature from a key derived in the browser from the passkey's PRF, and the server keeps only hashes. Next to any WebAuthn library.",
   "type": "module",
   "license": "MIT",

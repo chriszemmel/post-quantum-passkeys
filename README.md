@@ -2,6 +2,12 @@
 
 <h1 align="center">post-quantum-passkeys</h1>
 
+<p align="center">
+  <a href="https://www.npmjs.com/package/post-quantum-passkeys"><img src="https://img.shields.io/npm/v/post-quantum-passkeys" alt="npm version"></a>
+  <a href="https://github.com/chriszemmel/post-quantum-passkeys/actions/workflows/ci.yml"><img src="https://github.com/chriszemmel/post-quantum-passkeys/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/chriszemmel/post-quantum-passkeys/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/post-quantum-passkeys" alt="MIT license"></a>
+</p>
+
 **A post-quantum signature on every passkey login, with the passkeys people already have.**
 Today every passkey signs with ES256, which a large quantum computer will break. This
 library adds a second signature with **ML-DSA-44** (NIST FIPS 204) and hides the ES256 key

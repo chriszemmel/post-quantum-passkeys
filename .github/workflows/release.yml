@@ -1,0 +1,28 @@
+# Push a tag vX.Y.Z (equal to package.json's version) to stage a release on npm.
+# Trusted publishing: no npm token is stored anywhere. The package is staged with
+# provenance and goes live only after the maintainer approves it on npmjs.com
+# with their second factor.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@12
+      - name: Tag equals package.json version
+        run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
+      - run: npm ci
+      - run: npm test
+      - run: npm stage publish --provenance --access public
