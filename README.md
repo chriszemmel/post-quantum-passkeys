@@ -17,6 +17,9 @@ from your database. It runs next to your WebAuthn library; users see no differen
 > OpenSSL, and by hand on iPhone, Android and Windows ([results](#on-real-devices)).
 > Reports from other devices are welcome in the issues.
 
+**Try it live: [passkeys.zyric.de](https://passkeys.zyric.de)** (create a passkey, sign in, watch
+every check, including ML-DSA-44). Source in [`demo/`](demo/).
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.png">
   <img src="assets/hero-light.png" alt="ES256 + ML-DSA-44: the passkey signs as always and answers a PRF secret, the browser turns it into an ML-DSA-44 key and signs the same login, the server checks both signatures and stores only hashes">
@@ -234,8 +237,8 @@ npm run test:browser   # Chromium + virtual passkey with PRF + SimpleWebAuthn
 
 ### On real devices
 
-Tested by hand on 2026-12-03 with a test page that runs this package next to SimpleWebAuthn
-on a real server. Each passkey was created and then used to log in; every login passed both
+Tested by hand on 2026-12-03 with the [live demo](https://passkeys.zyric.de), which runs this
+package next to SimpleWebAuthn on a real server. Each passkey was created and then used to log in; every login passed both
 the ES256 and the ML-DSA-44 check, with the same ML-DSA key as at creation.
 
 | Device | Browser | Passkey stored in | Result |

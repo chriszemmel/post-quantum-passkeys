@@ -1,0 +1,11 @@
+# Cloudflare Worker for the live demo. Before the first deploy:
+#   npx wrangler kv namespace create DB      (put the id below)
+#   npx wrangler secret put SEAL             (32 random bytes, base64url)
+name = "post-quantum-passkeys-demo"
+main = "dist/worker.js"
+no_bundle = true
+compatibility_date = "2026-11-01"
+
+[[kv_namespaces]]
+binding = "DB"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"

@@ -1,0 +1,35 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>post-quantum-passkeys: live test</title><meta name="robots" content="noindex">
+<style>
+:root{--ink:#1f2328;--muted:#59636e;--line:#d1d9e0;--card:#f6f8fa;--ind:#4a4eae;--ok:#1a7f37;--ok-bg:#dafbe1;--warn:#9a6700;--warn-bg:#fff8c5;--fail:#cf222e;--fail-bg:#ffebe9}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--ink);background:#fff}
+main{max-width:640px;margin:0 auto;padding:28px 18px 60px}
+header{text-align:center}header img{height:84px}h1{font-size:24px;margin:12px 0 4px}header p{color:var(--muted);margin:0}
+.buttons{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:26px 0 18px}
+button{font:inherit;font-weight:600;border-radius:12px;padding:14px 10px;border:2px solid var(--ind);cursor:pointer}
+#register{background:#fff;color:var(--ind)}#login{background:var(--ind);color:#fff}button:disabled{opacity:.5}
+.verdict{border-radius:14px;padding:16px 18px;margin:0 0 14px;border:2px solid}.verdict b{font-size:20px;display:block}.verdict p{margin:2px 0 0}
+.verdict.ok{background:var(--ok-bg);border-color:var(--ok);color:#0f5323}.verdict.warn{background:var(--warn-bg);border-color:var(--warn);color:#6b4700}.verdict.fail{background:var(--fail-bg);border-color:var(--fail);color:#82071e}
+ul{list-style:none;padding:0;margin:0}#steps li{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line)}#steps li:first-child{border-top:0}
+.i{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;font-size:15px}
+li.ok .i{background:var(--ok)}li.warn .i{background:var(--warn)}li.fail .i{background:var(--fail)}li.wait .i{background:var(--muted)}
+#steps b{display:block}#steps p{margin:2px 0 0;color:var(--muted);font-size:14px}
+h2{font-size:18px;margin:34px 0 10px}
+table{width:100%;border-collapse:collapse;font-size:13px}td{padding:7px 6px;border-top:1px solid var(--line);vertical-align:top}
+tr.ok td:last-child{color:var(--ok);font-weight:600}tr.warn td:last-child{color:var(--warn);font-weight:600}tr.fail td:last-child{color:var(--fail);font-weight:600}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-top:34px}.box h2{margin-top:0}
+.box ol{margin:0;padding-left:20px}.box li{margin:6px 0}.small{font-size:12px;color:var(--muted);word-break:break-all;margin-top:24px}
+</style></head><body><main>
+<header><img src="LOGO" alt=""><h1>post-quantum-passkeys</h1><p>ES256 + ML-DSA-44 on every passkey login</p></header>
+<div class="buttons"><button id="register">1. Create passkey</button><button id="login">2. Sign in</button></div>
+<div id="verdict" class="verdict" hidden><b></b><p></p></div>
+<ul id="steps"></ul>
+<div id="history" hidden><h2>This passkey on all devices</h2><table><tbody></tbody></table></div>
+<div class="box"><h2>What happens here</h2><ol>
+<li>Your passkey signs the login with <b>ES256</b>, as always.</li>
+<li>Its secret PRF output becomes an <b>ML-DSA-44</b> key in your browser, which signs the same login. The secret never leaves the browser.</li>
+<li>The server checks both signatures and stores <b>only hashes</b>, never a public key.</li>
+</ol>
+<p style="margin:12px 0 0;color:var(--muted);font-size:14px">A quantum computer that breaks ES256 still cannot forge the ML-DSA-44 signature. Open source, MIT: <a href="https://github.com/chriszemmel/post-quantum-passkeys" style="color:var(--ind)">github.com/chriszemmel/post-quantum-passkeys</a></p></div>
+<p class="small">Privacy: this demo stores a hash of your passkey's public key, a hash of its ML-DSA-44 key, and the device type and time of each sign-in. No name, no e-mail, no IP address. Everything is deleted 30 days after the last sign-in. Afterwards you can remove the passkey in your password settings.</p>
+</main><script type="module">APP</script></body></html>
