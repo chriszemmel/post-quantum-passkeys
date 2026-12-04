@@ -28,7 +28,7 @@ function passkey() {
     if (withPq) json.pq = await pqProof({ prf: prf(verified), clientDataJSON, authenticatorData: type === "webauthn.get" ? authenticatorData : undefined });
     return json;
   };
-  return { register: (o) => ceremony("webauthn.create", o), login: (o) => ceremony("webauthn.get", o), prf };
+  return { register: (o) => ceremony("webauthn.create", o), login: (o) => ceremony("webauthn.get", o), ceremony, prf };
 }
 async function enrolled(pk) {
   const r = await pqEnroll(base, await pk.register(), { userVerified: true });
@@ -230,3 +230,33 @@ test("atLogin: a login may enroll by default, never with false, and only until t
   for (const bad of [null, "soon", 0, {}]) await assert.rejects(pqEnroll(base, login, { userVerified: true, atLogin: bad }), TypeError);
 });
 
+
+test("the stored key is the documented hash, and a change in any of its bytes is a different key", async () => {
+  const pk = passkey();
+  const reg = await pk.register();
+  const rec = (await pqEnroll(base, reg, { userVerified: true })).record;
+  assert.equal(rec.pq.key, b64(sha(Buffer.concat([Buffer.from("post-quantum-passkeys/v1\0ml-dsa-44 key\0"), Buffer.from(reg.pq.publicKey, "base64url")]))));
+  const login = await pk.login();
+  for (const i of [0, 15, 31]) {
+    const k = Buffer.from(rec.pq.key, "base64url"); k[i] ^= 1;
+    assert.deepEqual(await pqVerify({ ...rec, pq: { ...rec.pq, key: b64(k) } }, login, { userVerified: true }), { ok: false, reason: "pq-wrong-key" }, `byte ${i}`);
+  }
+});
+
+test("a ceremony that is neither a registration nor a login enrolls nothing", async () => {
+  const pk = passkey();
+  for (const type of ["webauthn.foo", "payment.get", ""]) {
+    assert.deepEqual(await pqEnroll(base, await pk.ceremony(type), { userVerified: true }), { ok: false, reason: "pq-invalid" }, type);
+  }
+});
+
+test("withPqProof signs a registration as a registration, also when the JSON carries authenticatorData", async () => {
+  const pk = passkey();
+  const reg = await pk.register({ withPq: false });
+  // Browsers' toJSON() and @simplewebauthn/browser include authenticatorData in a registration.
+  reg.response.authenticatorData = b64(Buffer.concat([sha("example.com"), Buffer.from([0x45, 0, 0, 0, 0])]));
+  const sent = await withPqProof({ ...reg, clientExtensionResults: { prf: { results: { first: b64(pk.prf()) } } } });
+  const r = await pqEnroll(base, sent, { userVerified: true });
+  assert.equal(r.ok, true);
+  assert.deepEqual(await pqVerify(r.record, await pk.login(), { userVerified: true }), { ok: true, quantumSafe: true });
+});

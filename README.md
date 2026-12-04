@@ -249,8 +249,9 @@ that combination elsewhere.
 ## How it is tested
 
 ```bash
-npm test               # 40 tests, a few seconds
+npm test               # 46 tests, a few seconds
 npm run test:browser   # Chromium + virtual passkey with PRF + SimpleWebAuthn
+npm run test:mutants   # 61 planted bugs, about a minute
 ```
 
 - **The quantum attack, simulated** in Chromium with the passkey's real ES256 private key:
@@ -264,10 +265,10 @@ npm run test:browser   # Chromium + virtual passkey with PRF + SimpleWebAuthn
   parsing, and random garbage that must never crash.
 - **Real Ed25519 and RSA keys:** sealed, signatures checked, a wrong secret, a swapped
   algorithm and a damaged record refused.
-- **The tests are tested:** 47 deliberate bugs were planted in the code (a wrong curve
-  formula, a skipped hash or signature check, an ML-DSA key that can be replaced, a PRF
-  answer sent to the server, a login without user verification, and more). All 47 turn the
-  suite red.
+- **The tests are tested:** `npm run test:mutants` plants 61 deliberate bugs in the code, one
+  at a time (a wrong curve formula, a skipped hash or signature check, a byte comparison that
+  looks at one byte only, an ML-DSA key that can be replaced, a PRF answer sent to the server,
+  a login without user verification, and more). Each one turns the suite red.
 
 ### On real devices
 

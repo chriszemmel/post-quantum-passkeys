@@ -90,3 +90,25 @@ test("a point written with a coordinate >= p is refused, even though it reduces 
   assert.equal(isPoint(point(x)), true);
   assert.equal(isPoint(point(x + p)), false);
 });
+
+test("every candidate is a point on the curve, for any (r, s) in range", () => {
+  for (let i = 0; i < 50; i++) {
+    const r = BigInt("0x" + randomBytes(32).toString("hex")) % (n - 1n) + 1n, s = BigInt("0x" + randomBytes(32).toString("hex")) % (n - 1n) + 1n;
+    for (const c of recover(h(randomBytes(8)), der(r, s))) assert.equal(isPoint(c), true, `signature ${i}`);
+  }
+});
+
+test("a signature crafted so one candidate is the point at infinity: no throw, only real points", () => {
+  const pow = (x, e, m) => { let r = 1n; x %= m; for (; e > 0n; e >>= 1n, x = (x * x) % m) if (e & 1n) r = (r * x) % m; return r; };
+  for (let i = 0; i < 5; i++) {
+    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const k = BigInt("0x" + Buffer.from(privateKey.export({ format: "jwk" }).d, "base64url").toString("hex"));
+    const x = BigInt("0x" + publicKey.export({ format: "der", type: "spki" }).subarray(-64, -32).toString("hex"));
+    const digest = h(randomBytes(8)), e = BigInt("0x" + Buffer.from(digest).toString("hex"));
+    // R = kG and s = e / k make s*R - e*G vanish for one candidate.
+    const r = x % n, s = (e * pow(k, n - 2n, n)) % n;
+    const cands = recover(digest, der(r, s));
+    assert.ok(cands.length >= 1, `signature ${i}`);
+    for (const c of cands) assert.equal(isPoint(c), true, `signature ${i}`);
+  }
+});

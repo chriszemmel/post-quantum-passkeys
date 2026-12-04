@@ -205,3 +205,14 @@ test("the safety net: even the right key is refused when the signature does not 
   assert.equal(await pickKey([bob.spki.subarray(-65)], commitment, raw, signed), null, "a key that does not match the hash");
   assert.deepEqual(await pickKey([bob.spki.subarray(-65), point], commitment, raw, signed), alice.cose, "the matching candidate is found among others");
 });
+
+test("the commitment is the documented hash, and a change in any of its bytes reveals nothing", async () => {
+  const rec = await protect(alice.cose);
+  const point = alice.spki.subarray(-65);
+  assert.equal(rec.commitment, sha(Buffer.concat([Buffer.from("post-quantum-passkeys/v1\0es256\0"), point])).toString("base64url"));
+  const a = assertion(alice);
+  for (const i of [0, 15, 31]) {
+    const c = Buffer.from(rec.commitment, "base64url"); c[i] ^= 1;
+    assert.equal(await reveal({ ...rec, commitment: c.toString("base64url") }, a), null, `byte ${i}`);
+  }
+});
