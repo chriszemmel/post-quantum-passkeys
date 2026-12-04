@@ -106,15 +106,20 @@ async function loginVerify(env, request, body) {
   s.ok("Known passkey", `Set up on ${row.created.slice(0, 10)}.`);
   const ua = request.headers.get("user-agent") ?? "";
   const entry = { at: new Date().toISOString(), kind: "Login", device: device(ua), attachment: body.authenticatorAttachment ?? null, ok: false, quantumSafe: false };
+  // Only a login that passed every check writes the row back. A refused one
+  // writes nothing: writing back the copy it read could undo an enrollment
+  // that happened in between, or a newer counter. (A real server would also
+  // store the ML-DSA key with a conditional update, set once; KV cannot.)
   const finish = async () => {
-    row.history = [entry, ...row.history].slice(0, 30);
+    s.history = [entry, ...row.history].slice(0, 30);
+    s.id = body.id;
+    if (!entry.ok) return s;
+    row.history = s.history;
     try { await env.DB.put(key, JSON.stringify(row), { expirationTtl: 60 * 60 * 24 * 30 }); }
     catch (e) {
       if (!isLimit(e)) throw e;
       s.warn("History not saved", `${LIMIT} The checks above still ran in full.`);
     }
-    s.history = row.history;
-    s.id = body.id;
     return s;
   };
   let publicKey;
