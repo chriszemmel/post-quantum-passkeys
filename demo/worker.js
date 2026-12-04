@@ -165,6 +165,14 @@ async function loginVerify(env, request, body) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // Practise what the README says: logins only over TLS 1.3, where the
+    // post-quantum key exchange lives. The zone's minimum TLS setting does not
+    // reach a Worker custom domain, so the Worker refuses the rest itself.
+    const tls = request.cf?.tlsVersion;
+    if (tls && tls !== "TLSv1.3") {
+      const text = `This demo needs TLS 1.3 (post-quantum key exchange); this connection uses ${tls}. Update your browser.`;
+      return url.pathname.startsWith("/api/") ? json({ error: text }, 426) : new Response(text, { status: 426, headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
     if (request.method === "GET" && url.pathname === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", "referrer-policy": "no-referrer" } });
     if (request.method !== "POST" || !url.pathname.startsWith("/api/")) return json({ error: "not found" }, 404);
     try {
