@@ -103,28 +103,39 @@ the same way):
 import { protect, reveal, PQ_EXTENSION, pqEnroll, pqVerify } from "post-quantum-passkeys";
 
 // Registration
-const options = await generateRegistrationOptions({ ...,
+const regOptions = await generateRegistrationOptions({ ...,
   supportedAlgorithmIDs: [-7, -8, -257], authenticatorSelection: { userVerification: "required" } });
-options.extensions = { ...options.extensions, ...PQ_EXTENSION };
+regOptions.extensions = { ...regOptions.extensions, ...PQ_EXTENSION };
 // ...the browser answers (see below), you verify it as usual, then:
 const { credential, userVerified } = verification.registrationInfo;
 let record = await protect(credential.publicKey, { secret: SEAL_SECRET });
 const pq = await pqEnroll(record, response, { userVerified });
-if (pq.ok) record = pq.record; // else enroll at the next login (some passkeys give PRF only there)
-await db.saveCredential({ id: credential.id, counter: credential.counter, record });
+if (pq.ok) record = pq.record;
+else if (pq.reason !== "pq-missing") throw new Error(`registration refused: ${pq.reason}`);
+// pq-missing: some passkeys give PRF only at login, so it enrolls there.
+// The insert must fail if the credential ID exists: a registration never replaces a passkey.
+await db.insertCredential({ id: credential.id, userId, counter: credential.counter, record });
 
 // Login
-const options = await generateAuthenticationOptions({ ..., userVerification: "required" });
-options.extensions = PQ_EXTENSION;
+const authOptions = await generateAuthenticationOptions({ ..., userVerification: "required" });
+authOptions.extensions = PQ_EXTENSION;
 // ...the browser answers, then:
-const row = await db.getCredential(response.id);
+const row = await db.getCredential(response.id); // and check it belongs to the user, if one was named
 const publicKey = await reveal(row.record, response.response, { secret: SEAL_SECRET });
 if (!publicKey) throw new Error("login refused");
 const { verified, authenticationInfo } = await verifyAuthenticationResponse({ response, ...,
   requireUserVerification: true, credential: { id: row.id, publicKey, counter: row.counter } });
 if (!verified) throw new Error("login refused");
-const check = await pqVerify(row.record, response, { userVerified: authenticationInfo.userVerified });
-if (!check.ok) throw new Error(`login refused: ${check.reason}`); // never fall back to ES256 alone
+const { userVerified: uv } = authenticationInfo;
+if (row.record.pq === undefined) {
+  const pq = await pqEnroll(row.record, response, { userVerified: uv });
+  if (!pq.ok) throw new Error(`login refused: ${pq.reason}`);
+  await db.setPqOnce(row.id, pq.record.pq); // UPDATE ... SET pq = $1 WHERE id = $2 AND pq IS NULL
+} else {
+  const check = await pqVerify(row.record, response, { userVerified: uv });
+  if (!check.ok) throw new Error(`login refused: ${check.reason}`); // never fall back to ES256 alone
+}
+await db.setCounter(row.id, authenticationInfo.newCounter);
 ```
 
 Browser: send `withPqProof(credential)` instead of `credential.toJSON()`. It adds the ML-DSA
@@ -137,8 +148,10 @@ const credential = await navigator.credentials.get({ publicKey: PublicKeyCredent
 await fetch("/login", { method: "POST", body: JSON.stringify(await withPqProof(credential)) });
 ```
 
-It also accepts the JSON from `@simplewebauthn/browser`, as long as that JSON still holds
-the PRF answer.
+It also accepts the JSON from `@simplewebauthn/browser`. That library passes `extensions`
+to the browser unchanged, so turn the PRF salt (`extensions.prf.eval.first`, base64url) into
+bytes before you call `startAuthentication` or `startRegistration`; otherwise the browser
+rejects the request.
 
 What the results mean:
 
@@ -153,6 +166,13 @@ What the results mean:
   start over, the user registers a new passkey. Once your users have had time to enroll, pass
   `atLogin: false` (or a cut-off date, `atLogin: new Date("2027-06-30")`) so that only
   registration enrolls from then on (`login-enroll-closed`).
+- **Challenges are single-use**, as WebAuthn expects: keep each one on the server and delete
+  it at its first use. The ML-DSA signature covers the ceremony, so it is only as fresh as
+  the challenge. Synced passkeys always report a counter of 0, so the counter cannot catch a
+  replay.
+- **A registration never replaces a passkey.** Refuse a credential ID you already store (a
+  unique key, or `INSERT ... ON CONFLICT DO NOTHING`). The ID comes from the authenticator,
+  so anyone who knows it could otherwise register their own keys under it.
 - **Store the ML-DSA key once, on its own.** Write `record.pq` with a conditional update
   (`UPDATE ... SET pq = $1 WHERE id = $2 AND pq IS NULL`), and never write a whole record back
   from a refused login: a copy read before an enrollment would undo it. Keep `pq` absent until
@@ -191,9 +211,10 @@ Be clear about this before you rely on it:
 
 - **The passkey itself stays ES256.** This adds an ML-DSA signature computed in the browser,
   not in the passkey hardware. Passkeys with ML-DSA built in (1Password has started; Apple,
-  Google and Microsoft have not shipped it yet) are the real fix. Offer ML-DSA first in
-  `supportedAlgorithmIDs` once your WebAuthn library supports it, and treat this package as
-  the bridge until then.
+  Google and Microsoft have not shipped it yet) are the real fix, and this package is the
+  bridge until then. `protect()` takes ES256, EdDSA and RS256 keys. SimpleWebAuthn 14 offers
+  ML-DSA first when you leave out `supportedAlgorithmIDs`; if you accept ML-DSA passkeys too,
+  store those keys as they are (they need no hiding) and skip this package for them.
 - **The PRF answer is visible to the page's JavaScript.** A script injected into the login
   page (XSS, a hostile extension or dependency) can take it once, and then that passkey's
   ML-DSA key is lost for good. Retire the passkey if that happens.
@@ -228,7 +249,7 @@ that combination elsewhere.
 ## How it is tested
 
 ```bash
-npm test               # 39 tests, a few seconds
+npm test               # 40 tests, a few seconds
 npm run test:browser   # Chromium + virtual passkey with PRF + SimpleWebAuthn
 ```
 

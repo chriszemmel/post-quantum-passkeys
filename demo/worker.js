@@ -18,7 +18,10 @@ async function macKey(env) {
 async function mac(env, ...parts) {
   return new Uint8Array(await crypto.subtle.sign("HMAC", await macKey(env), concat(...parts))).slice(0, 16);
 }
-// Stateless challenges: nonce || time || MAC, valid for five minutes.
+// Stateless challenges: nonce || time || MAC, valid for five minutes. They are
+// not single-use: a captured response could be sent again within those five
+// minutes. That is acceptable for a demo without accounts; a real server keeps
+// each challenge server-side and deletes it on first use.
 async function newChallenge(env, purpose) {
   const nonce = crypto.getRandomValues(new Uint8Array(16));
   const t = new Uint8Array(8); new DataView(t.buffer).setBigUint64(0, BigInt(Date.now()));
@@ -80,6 +83,14 @@ async function registerVerify(env, request, body) {
   if (pq.ok) { record = pq.record; s.ok("ML-DSA-44 key enrolled", "Derived in the browser from the PRF output. The server keeps only its hash."); }
   else if (pq.reason === "pq-missing") s.warn("No ML-DSA-44 key yet", "This passkey gives its PRF output only at login (normal on some devices). The key is enrolled at the first login.");
   else { s.fail("ML-DSA-44 key", PQ_REASON[pq.reason] ?? pq.reason); return s; }
+  // Never let a registration replace a stored passkey. The credential ID comes
+  // from the authenticator, and anyone who knows an ID could register their
+  // own keys under it. (KV has no conditional write; a real database uses a
+  // unique key or INSERT ... ON CONFLICT DO NOTHING.)
+  let taken;
+  try { taken = await env.DB.get(`cred:${credential.id}`); }
+  catch (e) { if (!isLimit(e)) throw e; s.fail("Saved on the server", `${LIMIT} Your new passkey was not stored here, so delete it in your password settings.`); s.limit = true; return s; }
+  if (taken !== null) { s.fail("Saved on the server", "A passkey with this ID is already set up here, and a setup never replaces one."); return s; }
   const ua = request.headers.get("user-agent") ?? "";
   try {
     await env.DB.put(`cred:${credential.id}`, JSON.stringify({ record, counter: credential.counter, created: new Date().toISOString(), history: [{ at: new Date().toISOString(), kind: "Setup", device: device(ua), attachment: body.authenticatorAttachment ?? null, ok: true, quantumSafe: !!record.pq }] }), { expirationTtl: 60 * 60 * 24 * 30 });
@@ -103,7 +114,7 @@ async function loginVerify(env, request, body) {
   try { row = await env.DB.get(key, "json"); }
   catch (e) { if (!isLimit(e)) throw e; s.fail("Known passkey", LIMIT); s.limit = true; return s; }
   if (!row) { s.fail("Known passkey", "This passkey is not set up here. If you just created it on another device, wait a minute and try again."); return s; }
-  s.ok("Known passkey", `Set up on ${row.created.slice(0, 10)}.`);
+  s.ok("Known passkey", "Found. The checks below decide.");
   const ua = request.headers.get("user-agent") ?? "";
   const entry = { at: new Date().toISOString(), kind: "Login", device: device(ua), attachment: body.authenticatorAttachment ?? null, ok: false, quantumSafe: false };
   // Only a login that passed every check writes the row back. A refused one
@@ -111,7 +122,8 @@ async function loginVerify(env, request, body) {
   // that happened in between, or a newer counter. (A real server would also
   // store the ML-DSA key with a conditional update, set once; KV cannot.)
   const finish = async () => {
-    s.history = [entry, ...row.history].slice(0, 30);
+    // A refused login sees only its own attempt, never the stored history.
+    s.history = entry.ok ? [entry, ...row.history].slice(0, 30) : [entry];
     s.id = body.id;
     if (!entry.ok) return s;
     row.history = s.history;

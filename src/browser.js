@@ -32,6 +32,8 @@ export async function withPqProof(credential) {
   try {
     json.pq = await pqProof({ prf, clientDataJSON: r.clientDataJSON, authenticatorData: "signature" in r ? r.authenticatorData : undefined });
   } finally {
+    // Best effort: the browser, the caller's object and the hash and ML-DSA
+    // code keep copies of their own that JavaScript cannot wipe.
     prf.fill(0);
   }
   return json;

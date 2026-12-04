@@ -126,7 +126,10 @@ async function run(kind) {
     else steps.push({ state: "fail", label: "PRF output from the passkey", detail: prf ? "No PRF output received." : "This browser or passkey does not support PRF." });
     show();
     const sent = await withPqProof(json);
-    if (sent.clientExtensionResults?.prf?.results) steps.push({ state: "fail", label: "PRF output stays in the browser", detail: "It would have reached the server." });
+    if (sent.clientExtensionResults?.prf?.results) {
+      steps.push({ state: "fail", label: "PRF output stays in the browser", detail: "It would have reached the server, so nothing was sent." });
+      return show(), verdict("fail", "Stopped in the browser", "See the red step above.");
+    }
     else if (sent.pq) steps.push({ state: "ok", label: "ML-DSA-44 signature in the browser", detail: "Key derived from the PRF output, login signed. Only the signature is sent, never the PRF output." });
     show();
     const r = await api(`/api/${kind}/verify`, sent);
