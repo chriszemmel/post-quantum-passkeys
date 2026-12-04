@@ -77,6 +77,20 @@ function history(rows) {
   }
 }
 
+// In-app browsers (X, Instagram, Facebook, LinkedIn, TikTok...) are web views
+// without passkey support: WebAuthn fails at once with NotAllowedError.
+const ua = navigator.userAgent;
+const inApp = /Twitter|FBAN|FBAV|FB_IAB|Instagram|LinkedInApp|\bLine\/|TikTok|musical_ly|Bytedance|Snapchat|Barcelona|Threads|GSA\/|; wv\)/i.test(ua)
+  || (/iPhone|iPad|iPod/.test(ua) && !/Safari\//.test(ua));
+function openInBrowser() {
+  $("#inapp").hidden = false;
+  $("#copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(location.href); $("#copy").textContent = "Copied"; }
+    catch { $("#copy").textContent = location.host; }
+  };
+}
+if (inApp) openInBrowser();
+
 async function run(kind) {
   const steps = [];
   const list = $("#steps");
@@ -92,10 +106,16 @@ async function run(kind) {
     show();
     const options = await api(`/api/${kind}/options`);
     let cred;
+    const asked = Date.now();
     try {
       cred = kind === "register" ? await navigator.credentials.create({ publicKey: creationOptions(options) }) : await navigator.credentials.get({ publicKey: requestOptions(options) });
     } catch (e) {
       steps[0] = { state: "fail", label: steps[0].label, detail: `Cancelled or refused: ${e.name}` };
+      // No sheet ever showed: refused in under a second, or a known in-app browser.
+      if (e.name === "NotAllowedError" && (inApp || Date.now() - asked < 1000)) {
+        openInBrowser();
+        return show(), verdict("fail", "This browser blocked the passkey", "No passkey prompt appeared? You are probably in an app's built-in browser. Open the page in Safari or Chrome.");
+      }
       return show(), verdict("fail", "Cancelled", "The passkey did not answer. Try again.");
     }
     steps[0] = { state: "ok", label: steps[0].label, detail: cred.authenticatorAttachment === "cross-platform" ? "Answered by another device (QR code or security key)." : "Answered by this device." };
