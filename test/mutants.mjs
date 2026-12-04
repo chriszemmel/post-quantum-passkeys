@@ -78,6 +78,7 @@ const mutants = [
   M("src/pq.js", 'if (c.type === "webauthn.get" && !(Date.now() < until)) return { ok: false, reason: "login-enroll-closed" };', "", "atLogin window ignored"),
   M("src/pq.js", "if (atLogin === false) return -Infinity;", "if (atLogin === false) return Infinity;", "atLogin: false still lets a login enroll"),
   M("src/pq.js", 'if (!ml_dsa44.verify(c.sig, c.msg, c.pk)) return { ok: false, reason: "pq-invalid" };\n  return { ok: true, record:', "return { ok: true, record:", "enroll skips the ML-DSA signature check"),
+  M("src/pq.js", 'via: c.type === "webauthn.get" ? "login" : "registration"', 'via: "registration"', "a key enrolled at a login recorded as enrolled at registration"),
   M("src/pq.js", "if (record.pq === undefined) return require", "if (!record.pq) return require", "damaged (falsy) pq entry reads as not enrolled"),
   M("src/pq.js", 'require ? { ok: false, reason: "pq-not-enrolled" } : { ok: true, quantumSafe: false }', "{ ok: true, quantumSafe: false }", "require: true ignored"),
   M("src/pq.js", 'record.pq.alg !== "ML-DSA-44" || ', "", "record pq alg not checked"),

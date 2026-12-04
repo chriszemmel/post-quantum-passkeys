@@ -43,7 +43,9 @@ Not for you, or not yet:
 - **If you need a certified solution** (FIPS validation, an external audit): this is
   version 0.1 and has neither.
 - **If many of your users' browsers lack the PRF extension** (see [What it does not do](#what-it-does-not-do)),
-  they log in as before, but without the post-quantum signature.
+  their existing passkeys log in as before, but without the post-quantum signature. Once you
+  stop enrolling at login, a new passkey that gives no PRF at creation can no longer be
+  registered.
 
 ## How it works, in two layers
 
@@ -59,8 +61,10 @@ returns a secret answer computed inside the passkey. In the browser, that answer
 seed of an ML-DSA-44 key, which signs the same login data the passkey signs with ES256. The
 server keeps a hash of the ML-DSA public key and checks both signatures. Someone who has
 computed the passkey's ES256 private key still cannot produce the ML-DSA signature: that
-needs the PRF answer, which only the passkey can compute. The PRF answer itself is never
-sent to the server.
+needs the PRF answer. This holds only if the passkey provider keeps a PRF secret that is
+independent of the signing key, and not every provider does for every passkey (see
+[What it does not do](#what-it-does-not-do)). The PRF answer itself is never sent to the
+server.
 
 ```mermaid
 sequenceDiagram
@@ -81,7 +85,7 @@ What an attacker gets:
 | The attacker has | Plain passkeys | With this |
 |---|---|---|
 | Your database, and later a quantum computer | Computes every private key, logs in as anyone | Only hashes: nothing to compute from |
-| A passkey's ES256 private key | Logs in | Refused: no ML-DSA signature |
+| A passkey's ES256 private key | Logs in | Refused: no ML-DSA signature, if the provider's PRF secret is independent of the key ([not always](#what-it-does-not-do)) |
 | That key plus a recorded real login | Logs in | Refused: the ML-DSA signature fits only that one login |
 | Their own script running in your login page | Can act in the page, not take the passkey | Can also steal the PRF answer, and with it the ML-DSA key |
 
@@ -102,6 +106,10 @@ the same way):
 ```js
 import { protect, reveal, PQ_EXTENSION, pqEnroll, pqVerify } from "post-quantum-passkeys";
 
+// One setting for whether logins may still enroll: true now, later false or a cut-off date.
+const ENROLL_AT_LOGIN = true;
+const loginsEnroll = () => ENROLL_AT_LOGIN === true || (ENROLL_AT_LOGIN instanceof Date && Date.now() < ENROLL_AT_LOGIN);
+
 // Registration
 const regOptions = await generateRegistrationOptions({ ...,
   supportedAlgorithmIDs: [-7, -8, -257], authenticatorSelection: { userVerification: "required" } });
@@ -111,8 +119,9 @@ const { credential, userVerified } = verification.registrationInfo;
 let record = await protect(credential.publicKey, { secret: SEAL_SECRET });
 const pq = await pqEnroll(record, response, { userVerified });
 if (pq.ok) record = pq.record;
-else if (pq.reason !== "pq-missing") throw new Error(`registration refused: ${pq.reason}`);
-// pq-missing: some passkeys give PRF only at login, so it enrolls there.
+else if (pq.reason !== "pq-missing" || !loginsEnroll()) throw new Error(`registration refused: ${pq.reason}`);
+// pq-missing: some passkeys give PRF only at login, so they enroll there. Once logins no
+// longer enroll, such a passkey could never enroll, so it is not registered.
 // The insert must fail if the credential ID exists: a registration never replaces a passkey.
 await db.insertCredential({ id: credential.id, userId, counter: credential.counter, record });
 
@@ -128,9 +137,13 @@ const { verified, authenticationInfo } = await verifyAuthenticationResponse({ re
 if (!verified) throw new Error("login refused");
 const { userVerified: uv } = authenticationInfo;
 if (row.record.pq === undefined) {
-  const pq = await pqEnroll(row.record, response, { userVerified: uv });
-  if (!pq.ok) throw new Error(`login refused: ${pq.reason}`);
-  await db.setPqOnce(row.id, pq.record.pq); // UPDATE ... SET pq = $1 WHERE id = $2 AND pq IS NULL
+  const pq = await pqEnroll(row.record, response, { userVerified: uv, atLogin: ENROLL_AT_LOGIN });
+  if (pq.ok) {
+    // UPDATE ... SET pq = $1 WHERE id = $2 AND pq IS NULL, returns the rows it changed
+    if (!(await db.setPqOnce(row.id, pq.record.pq))) throw new Error("login refused");
+  } else if (pq.reason !== "pq-missing" && pq.reason !== "login-enroll-closed") {
+    throw new Error(`login refused: ${pq.reason}`);
+  } // else no ML-DSA key on this passkey: an ES256-only login, not quantum-safe
 } else {
   const check = await pqVerify(row.record, response, { userVerified: uv });
   if (!check.ok) throw new Error(`login refused: ${check.reason}`); // never fall back to ES256 alone
@@ -165,14 +178,20 @@ What the results mean:
 | `pqVerify` returns | Meaning |
 |---|---|
 | `{ ok: true, quantumSafe: true }` | Both signatures hold. |
-| `{ ok: true, quantumSafe: false }` | This passkey has no ML-DSA key yet (no PRF, or not enrolled). |
+| `{ ok: true, quantumSafe: false }` | This passkey has no ML-DSA key yet (no PRF, or not enrolled). The example handles that case before `pqVerify`, as the ES256-only login. |
 | `{ ok: false, reason }` | Refuse the login. `pq-missing`, `pq-wrong-key`, `pq-invalid`, `prf-output-sent`, `user-verification-required`, `pq-not-enrolled`. |
 
 - **Enroll everyone now.** `pqEnroll` at a login trusts that login, which is safe only while
   nobody can forge ES256. A key, once enrolled, is never replaced (`already-enrolled`): to
-  start over, the user registers a new passkey. Once your users have had time to enroll, pass
-  `atLogin: false` (or a cut-off date, `atLogin: new Date("2027-06-30")`) so that only
-  registration enrolls from then on (`login-enroll-closed`).
+  start over, the user registers a new passkey. Once your users have had time to enroll, set
+  `ENROLL_AT_LOGIN` to `false` or a cut-off date (`new Date("2027-06-30")`): logins then no
+  longer enroll (`login-enroll-closed`), passkeys without a key keep logging in without the
+  ML-DSA signature, and a new passkey that gives no PRF at creation is no longer registered.
+- **`record.pq.via`** says how the key was enrolled: `"registration"` or `"login"` (records
+  from before 0.1.4 have none). A key enrolled at a login may come from a provider that
+  derives its PRF secret from the ES256 key (see [What it does not do](#what-it-does-not-do)),
+  so a site can ask those users to create a new passkey. Even `"registration"` is only as good
+  as the provider.
 - **Challenges are single-use**, as WebAuthn expects: keep each one on the server and delete
   it at its first use. The ML-DSA signature covers the ceremony, so it is only as fresh as
   the challenge. Synced passkeys always report a counter of 0, so the counter cannot catch a
@@ -181,12 +200,16 @@ What the results mean:
   unique key, or `INSERT ... ON CONFLICT DO NOTHING`). The ID comes from the authenticator,
   so anyone who knows it could otherwise register their own keys under it.
 - **Store the ML-DSA key once, on its own.** Write `record.pq` with a conditional update
-  (`UPDATE ... SET pq = $1 WHERE id = $2 AND pq IS NULL`), and never write a whole record back
-  from a refused login: a copy read before an enrollment would undo it. Keep `pq` absent until
+  (`UPDATE ... SET pq = $1 WHERE id = $2 AND pq IS NULL`), and refuse the login when it changes
+  no row: the record you read may be stale (a replica, a cache, a snapshot), and `pqEnroll`
+  accepts any ML-DSA key on a record without one, so someone holding the ES256 key could
+  otherwise log in with a key of their own. Never write a whole record back from a refused
+  login: a copy read before an enrollment would undo it. Keep `pq` absent until
   it is enrolled (map an empty column to a missing field): any other value, `null` included,
   counts as enrolled, so a damaged record is refused rather than read as empty.
 - **An account is as strong as its weakest passkey.** Once all of a user's passkeys are
-  enrolled, pass `require: true` to `pqVerify` so a passkey without ML-DSA is refused.
+  enrolled, refuse a passkey without ML-DSA: in the example, throw instead of the ES256-only
+  login (`pqVerify` does the same with `require: true`).
 - **User verification is required.** A passkey's PRF gives a different answer without it.
 - **ES256 keys** are stored as a hash. **EdDSA and RS256** keys cannot be recomputed from a
   signature, so they are encrypted (AES-256-GCM) with `SEAL_SECRET`: 32 random bytes kept
@@ -237,6 +260,18 @@ Be clear about this before you rely on it:
   311099, fixed in newer versions), early iOS 18 builds over the QR flow, and passkeys moved
   between password managers that drop the PRF secret. Keep a second way in, and know that it
   is then the weakest door.
+- **The PRF secret is not always independent of the ES256 key.** The second signature only
+  helps if the provider keeps a PRF secret of its own. Google Password Manager's enclave in
+  Chromium does not, for passkeys stored without one: it derives the PRF secret from the
+  passkey's private key (HKDF-SHA256 over its PKCS#8 encoding, "derived PRF HMAC secret", in
+  `third_party/cloud_authenticator/processor/src/passkeys.rs`), so whoever computes the ES256
+  key also gets the PRF answer and the ML-DSA key. That covers Google Password Manager passkeys
+  created before the site asked for PRF, which is exactly the passkeys that enroll at login.
+  Passkeys the enclave creates itself get a random secret. What is known: confirmed against the
+  Chromium source and its own test vector, and the tests here simulate it; not run on a real
+  device. Android is closed source; a synced passkey must give the same PRF answer there, so it
+  likely does the same. Apple, Microsoft and other providers are unknown. `record.pq.via` tells
+  you which keys were enrolled at a login.
 - **A stolen or compromised passkey provider** (sync account, device) has the PRF secret
   too. This protects against computing the key, not against stealing the passkey.
 - **Someone with write access to your database** can add their own passkey to any account.
@@ -256,9 +291,9 @@ that combination elsewhere.
 ## How it is tested
 
 ```bash
-npm test               # 46 tests, a few seconds
+npm test               # 48 tests, a few seconds
 npm run test:browser   # Chromium + virtual passkey with PRF + SimpleWebAuthn
-npm run test:mutants   # 61 planted bugs, about a minute
+npm run test:mutants   # 62 planted bugs, about a minute
 ```
 
 - **The quantum attack, simulated** in Chromium with the passkey's real ES256 private key:
@@ -272,7 +307,7 @@ npm run test:mutants   # 61 planted bugs, about a minute
   parsing, and random garbage that must never crash.
 - **Real Ed25519 and RSA keys:** sealed, signatures checked, a wrong secret, a swapped
   algorithm and a damaged record refused.
-- **The tests are tested:** `npm run test:mutants` plants 61 deliberate bugs in the code, one
+- **The tests are tested:** `npm run test:mutants` plants 62 deliberate bugs in the code, one
   at a time (a wrong curve formula, a skipped hash or signature check, a byte comparison that
   looks at one byte only, an ML-DSA key that can be replaced, a PRF answer sent to the server,
   a login without user verification, and more). Each one turns the suite red.

@@ -4,7 +4,7 @@
 // withPqProof calls with the PRF output.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHmac, createHash, randomBytes } from "node:crypto";
+import { createHmac, createHash, randomBytes, generateKeyPairSync, createPrivateKey, createECDH, hkdfSync } from "node:crypto";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import { PQ_EXTENSION, pqEnroll, pqVerify, protect, reseal, markExposed } from "../src/index.js";
 import { pqProof } from "../src/pq.js";
@@ -39,7 +39,7 @@ async function enrolled(pk) {
 test("enroll at registration, then every login carries a valid ML-DSA-44 signature", async () => {
   const pk = passkey();
   const rec = await enrolled(pk);
-  assert.deepEqual(Object.keys(rec.pq).sort(), ["alg", "key"]);
+  assert.deepEqual(Object.keys(rec.pq).sort(), ["alg", "key", "via"]);
   assert.equal(rec.pq.alg, "ML-DSA-44");
   assert.equal(rec.commitment, base.commitment, "the rest of the record is kept");
   for (let i = 0; i < 5; i++) assert.deepEqual(await pqVerify(rec, await pk.login(), { userVerified: true }), { ok: true, quantumSafe: true });
@@ -259,4 +259,43 @@ test("withPqProof signs a registration as a registration, also when the JSON car
   const r = await pqEnroll(base, sent, { userVerified: true });
   assert.equal(r.ok, true);
   assert.deepEqual(await pqVerify(r.record, await pk.login(), { userVerified: true }), { ok: true, quantumSafe: true });
+});
+
+test("via records how the key was enrolled, and a record without via still verifies", async () => {
+  const pk = passkey();
+  const atReg = (await pqEnroll(base, await pk.register(), { userVerified: true })).record;
+  assert.equal(atReg.pq.via, "registration");
+  const atLogin = (await pqEnroll(base, await pk.login(), { userVerified: true })).record;
+  assert.equal(atLogin.pq.via, "login");
+  const old = { ...atReg, pq: { alg: atReg.pq.alg, key: atReg.pq.key } };
+  assert.deepEqual(await pqVerify(old, await pk.login(), { userVerified: true }), { ok: true, quantumSafe: true }, "a record from before 0.1.4");
+});
+
+test("known limit: when the provider derives the PRF secret from the private key, the ES256 key gives the ML-DSA key too", async () => {
+  // Google Password Manager's enclave does this for passkeys stored without a
+  // PRF secret (Chromium, third_party/cloud_authenticator/processor/src/passkeys.rs):
+  // secret = HKDF-SHA256(PKCS#8 of the private key, no salt, "derived PRF HMAC secret"),
+  // PRF answer = HMAC-SHA256(secret, SHA-256("WebAuthn PRF\0" || salt)).
+  const salt = Buffer.from(PQ_EXTENSION.prf.eval.first, "base64url");
+  const prfFrom = (pkcs8) => createHmac("sha256", Buffer.from(hkdfSync("sha256", pkcs8, Buffer.alloc(0), "derived PRF HMAC secret", 32))).update(sha(Buffer.concat([Buffer.from("WebAuthn PRF\0"), salt]))).digest();
+  const login = async (prf) => {
+    const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge: b64(randomBytes(32)), origin: "https://example.com" }));
+    const authenticatorData = Buffer.concat([sha("example.com"), Buffer.from([0x05, 0, 0, 0, 0])]);
+    return { id: "cred", type: "public-key", clientExtensionResults: {},
+      response: { authenticatorData: b64(authenticatorData), clientDataJSON: b64(clientDataJSON), signature: "MEUCIQ" },
+      pq: await pqProof({ prf, clientDataJSON, authenticatorData }) };
+  };
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const stored = privateKey.export({ format: "der", type: "pkcs8" });
+  const rec = (await pqEnroll(base, await login(prfFrom(stored)), { userVerified: true })).record;
+  assert.equal(rec.pq.via, "login", "the enroll-at-login case");
+
+  // The attacker has only the private scalar d, as a quantum computer would give it.
+  const d = Buffer.from(privateKey.export({ format: "jwk" }).d, "base64url");
+  const ecdh = createECDH("prime256v1");
+  ecdh.setPrivateKey(d);
+  const pub = ecdh.getPublicKey();
+  const rebuilt = createPrivateKey({ key: { kty: "EC", crv: "P-256", d: b64(d), x: b64(pub.subarray(1, 33)), y: b64(pub.subarray(33)) }, format: "jwk" }).export({ format: "der", type: "pkcs8" });
+  assert.equal(rebuilt.equals(stored), true, "PKCS#8 rebuilt byte for byte");
+  assert.deepEqual(await pqVerify(rec, await login(prfFrom(rebuilt)), { userVerified: true }), { ok: true, quantumSafe: true }, "accepted: the ML-DSA layer cannot tell");
 });

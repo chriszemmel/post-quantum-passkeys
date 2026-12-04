@@ -99,6 +99,8 @@ function check(userVerified) {
  * (only registration enrolls), or a date after which logins no longer do.
  * Only a missing `pq` means "not enrolled yet". Any other value, null
  * included, counts as enrolled, so a damaged record never reads as empty.
+ * The new `pq.via` says how the key was enrolled: "registration" or "login".
+ * Records from before 0.1.4 have no `via`.
  * Returns { ok: true, record } or { ok: false, reason }.
  */
 export async function pqEnroll(record, response, { userVerified, atLogin = true } = {}) {
@@ -111,7 +113,7 @@ export async function pqEnroll(record, response, { userVerified, atLogin = true 
   if (c.reason) return { ok: false, reason: c.reason };
   if (c.type === "webauthn.get" && !(Date.now() < until)) return { ok: false, reason: "login-enroll-closed" };
   if (!ml_dsa44.verify(c.sig, c.msg, c.pk)) return { ok: false, reason: "pq-invalid" };
-  return { ok: true, record: { ...record, pq: { alg: "ML-DSA-44", key: await keyHash(c.pk) } } };
+  return { ok: true, record: { ...record, pq: { alg: "ML-DSA-44", key: await keyHash(c.pk), via: c.type === "webauthn.get" ? "login" : "registration" } } };
 }
 
 /**
