@@ -3,7 +3,7 @@
 // database of hashes gives it nothing. At login the key is recovered from the
 // signature, checked against the hash, and handed to your WebAuthn library.
 import { recover, isPoint, derToRaw } from "./p256.js";
-import { decodeCoseKey, p256Point } from "./cose.js";
+import { decodeCoseKey, encodeCoseKey, p256Point } from "./cose.js";
 import { commit, pickKey } from "./match.js";
 import { TAG, subtle, b64url, unb64url, bytes, sha256, concat, equal } from "./util.js";
 export { PQ_EXTENSION, pqEnroll, pqVerify } from "./pq.js";
@@ -43,6 +43,18 @@ async function verifier(key) {
   } catch {
     return null;
   }
+}
+
+/**
+ * A sealed key as COSE_Key bytes, the form WebAuthn libraries verify with:
+ * stored COSE comes back unchanged, SPKI (as browsers' getPublicKey() gives
+ * it) is re-encoded, so reveal() always returns COSE, as it does for ES256.
+ */
+async function asCose(key, alg) {
+  if (key[0] >> 5 === 5) return key;
+  if (alg === -8) return encodeCoseKey([[1, 1], [3, -8], [-1, 6], [-2, key.slice(12)]]);
+  const jwk = await subtle.exportKey("jwk", await subtle.importKey("spki", key, RS256, true, ["verify"]));
+  return encodeCoseKey([[1, 3], [3, -257], [-1, unb64url(jwk.n)], [-2, unb64url(jwk.e)]]);
 }
 
 // The signed bytes and signature of a WebAuthn assertion, or null if it is not one.
@@ -104,7 +116,7 @@ export async function reveal(record, assertion, { secret } = {}) {
     const a = await signedData(assertion);
     if (!a) return null;
     const ok = await subtle.verify(v.alg === -8 ? "Ed25519" : RS256, v.key, a.sig, a.signed).catch(() => false);
-    return ok ? key : null;
+    return ok ? asCose(key, v.alg) : null;
   }
   const commitment = unb64url(record.commitment);
   if (record.alg !== -7 || commitment.length !== 32) throw new TypeError("record has no valid commitment");

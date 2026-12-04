@@ -1,5 +1,5 @@
-// Just enough CBOR to read a COSE_Key (RFC 9052) and write a P-256 one: the
-// format WebAuthn libraries store a credential's public key in.
+// Just enough CBOR to read a COSE_Key (RFC 9052) and write one: the format
+// WebAuthn libraries store a credential's public key in.
 
 /** Decode one CBOR map of int/bytes/text values. Throws on anything else. */
 export function decodeCoseKey(bytes) {
@@ -51,4 +51,25 @@ export function p256Point(map) {
 /** COSE_Key {1: 2 (EC2), 3: -7 (ES256), -1: 1 (P-256), -2: x, -3: y} for a point. */
 export function encodeP256(point) {
   return new Uint8Array([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20, ...point.subarray(1, 33), 0x22, 0x58, 0x20, ...point.subarray(33)]);
+}
+
+// CBOR head: major type and argument, shortest form.
+function head(major, n) {
+  if (n < 24) return [(major << 5) | n];
+  if (n < 0x100) return [(major << 5) | 24, n];
+  if (n < 0x10000) return [(major << 5) | 25, n >> 8, n & 0xff];
+  return [(major << 5) | 26, (n >>> 24) & 0xff, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+}
+
+/** A COSE_Key map of small integer labels to integers or byte strings, in the order given. */
+export function encodeCoseKey(entries) {
+  const out = [...head(5, entries.length)];
+  for (const [k, v] of entries) {
+    for (const item of [k, v]) {
+      if (item instanceof Uint8Array) out.push(...head(2, item.length), ...item);
+      else if (Number.isInteger(item)) out.push(...(item < 0 ? head(1, -1 - item) : head(0, item)));
+      else throw new TypeError("COSE key values are integers or bytes");
+    }
+  }
+  return new Uint8Array(out);
 }

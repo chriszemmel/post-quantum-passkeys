@@ -140,7 +140,7 @@ test("EdDSA and RS256 keys are sealed under a secret kept elsewhere, and still c
       assert.equal(rec.alg, pk.alg);
       assert.notDeepEqual(await protect(key, { secret }), rec, "fresh IV each time");
       const a = pk.assertion();
-      assert.deepEqual(await reveal(rec, a, { secret }), key);
+      assert.deepEqual(await reveal(rec, a, { secret }), pk.cose, "always COSE, as WebAuthn libraries verify with, also when SPKI was stored");
       assert.equal(await reveal(rec, assertion(alice), { secret }), null, "another passkey's signature");
       assert.equal(await reveal(rec, keys.find((k) => k !== pk).assertion(), { secret }), null, "another algorithm's signature");
       for (const field of ["authenticatorData", "clientDataJSON", "signature"]) {

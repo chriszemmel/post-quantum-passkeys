@@ -75,6 +75,14 @@ async function ceremony(response) {
   return { type, pk, sig, msg: await message(cdj, ad) };
 }
 
+// The last moment a login may enroll, as a time in ms: Infinity, -Infinity or a date.
+function loginWindow(atLogin) {
+  if (atLogin === true) return Infinity;
+  if (atLogin === false) return -Infinity;
+  const t = atLogin instanceof Date ? atLogin.getTime() : typeof atLogin === "string" ? Date.parse(atLogin) : NaN;
+  if (Number.isNaN(t)) throw new TypeError("atLogin is true, false or a date");
+  return t;
+}
 function check(userVerified) {
   if (typeof userVerified !== "boolean") throw new TypeError("pass userVerified from your WebAuthn library's verification result");
 }
@@ -87,15 +95,21 @@ function check(userVerified) {
  * now. A record that has a key is refused ("already-enrolled"): a key is never
  * replaced, because whoever could replace it could take the account. To start
  * over, the user registers a new passkey.
+ * `atLogin` decides whether a login may enroll: true (the default), false
+ * (only registration enrolls), or a date after which logins no longer do.
+ * Only a missing `pq` means "not enrolled yet". Any other value, null
+ * included, counts as enrolled, so a damaged record never reads as empty.
  * Returns { ok: true, record } or { ok: false, reason }.
  */
-export async function pqEnroll(record, response, { userVerified } = {}) {
+export async function pqEnroll(record, response, { userVerified, atLogin = true } = {}) {
   check(userVerified);
+  const until = loginWindow(atLogin);
   if (!record || record.v !== 1) throw new TypeError("not a post-quantum-passkeys record");
   if (record.pq !== undefined) return { ok: false, reason: "already-enrolled" };
   if (!userVerified) return { ok: false, reason: "user-verification-required" };
   const c = await ceremony(response);
   if (c.reason) return { ok: false, reason: c.reason };
+  if (c.type === "webauthn.get" && !(Date.now() < until)) return { ok: false, reason: "login-enroll-closed" };
   if (!ml_dsa44.verify(c.sig, c.msg, c.pk)) return { ok: false, reason: "pq-invalid" };
   return { ok: true, record: { ...record, pq: { alg: "ML-DSA-44", key: await keyHash(c.pk) } } };
 }

@@ -150,7 +150,14 @@ What the results mean:
 
 - **Enroll everyone now.** `pqEnroll` at a login trusts that login, which is safe only while
   nobody can forge ES256. A key, once enrolled, is never replaced (`already-enrolled`): to
-  start over, the user registers a new passkey.
+  start over, the user registers a new passkey. Once your users have had time to enroll, pass
+  `atLogin: false` (or a cut-off date, `atLogin: new Date("2027-06-30")`) so that only
+  registration enrolls from then on (`login-enroll-closed`).
+- **Store the ML-DSA key once, on its own.** Write `record.pq` with a conditional update
+  (`UPDATE ... SET pq = $1 WHERE id = $2 AND pq IS NULL`), and never write a whole record back
+  from a refused login: a copy read before an enrollment would undo it. Keep `pq` absent until
+  it is enrolled (map an empty column to a missing field): any other value, `null` included,
+  counts as enrolled, so a damaged record is refused rather than read as empty.
 - **An account is as strong as its weakest passkey.** Once all of a user's passkeys are
   enrolled, pass `require: true` to `pqVerify` so a passkey without ML-DSA is refused.
 - **User verification is required.** A passkey's PRF gives a different answer without it.
@@ -168,9 +175,15 @@ What the results mean:
   - Node: `https.createServer({ ...POST_QUANTUM_TLS, key, cert })` (Node 22.20+).
   - nginx: `ssl_ecdh_curve X25519MLKEM768;` (OpenSSL 3.5).
   - If a CDN or load balancer ends TLS, set it there.
-- **Never log registration or login bodies.**
+- **Never log or keep registration or login bodies.** A registration carries the public key,
+  and every login signature lets anyone recompute it.
+- **Rate-limit logins.** Recomputing the ES256 key costs 2 to 3 ms of CPU, well above a
+  plain signature check.
 - **Keep the login page free of foreign scripts** (strict Content Security Policy, few
   dependencies). Code running in the page sees the PRF answer.
+- **Where you can still choose, use the exact login host as the rpId** (`login.example.com`,
+  not `example.com`). Every origin that may use passkeys for the rpId, subdomains included,
+  can ask for the same PRF answer.
 
 ## What it does not do
 

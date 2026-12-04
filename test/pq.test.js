@@ -218,3 +218,15 @@ test("withPqProof: from a credential or from a library's JSON, the PRF output is
   assert.equal(noPrf.pq, undefined, "no PRF, no proof");
   await assert.rejects(withPqProof({ getClientExtensionResults: () => ({}) }), /toJSON/);
 });
+
+test("atLogin: a login may enroll by default, never with false, and only until the given date", async () => {
+  const pk = passkey();
+  const login = await pk.login();
+  assert.equal((await pqEnroll(base, login, { userVerified: true })).ok, true);
+  assert.deepEqual(await pqEnroll(base, login, { userVerified: true, atLogin: false }), { ok: false, reason: "login-enroll-closed" });
+  assert.deepEqual(await pqEnroll(base, login, { userVerified: true, atLogin: new Date(Date.now() - 1000) }), { ok: false, reason: "login-enroll-closed" });
+  assert.equal((await pqEnroll(base, login, { userVerified: true, atLogin: new Date(Date.now() + 60_000).toISOString() })).ok, true);
+  assert.equal((await pqEnroll(base, await pk.register(), { userVerified: true, atLogin: false })).ok, true, "registration always enrolls");
+  for (const bad of [null, "soon", 0, {}]) await assert.rejects(pqEnroll(base, login, { userVerified: true, atLogin: bad }), TypeError);
+});
+
