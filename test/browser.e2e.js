@@ -19,15 +19,21 @@ const root = new URL("../", import.meta.url);
 
 // The page loads the package's browser half as an app would, unbundled.
 const noble = Object.fromEntries(["post-quantum", "hashes", "curves", "ciphers"].map((p) => [`@noble/${p}/`, `/node_modules/@noble/${p}/`]));
+noble["@simplewebauthn/browser"] = "/node_modules/@simplewebauthn/browser/esm/index.js";
 const page = `<!DOCTYPE html><script type="importmap">${JSON.stringify({ imports: noble })}</script><script type="module">
 import { withPqProof } from "/src/browser.js";
+import { startRegistration, startAuthentication } from "@simplewebauthn/browser";
+// @simplewebauthn/browser passes extensions through unchanged: the PRF salt must be bytes.
+const salt = (o) => ({ ...o, extensions: { prf: { eval: { first: Uint8Array.from(atob(o.extensions.prf.eval.first.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)) } } } });
+window.libRegister = async (json) => withPqProof(await startRegistration({ optionsJSON: salt(json) }));
+window.libLogin = async (json) => withPqProof(await startAuthentication({ optionsJSON: salt(json) }));
 window.register = async (json) => withPqProof(await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(json) }));
 window.login = async (json) => withPqProof(await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(json) }));
 window.ready = true;
 </script>`;
 const http = createServer((q, r) => {
   if (q.url === "/") { r.writeHead(200, { "content-type": "text/html" }); return r.end(page); }
-  if (!/^\/(src|node_modules\/@noble)\/[\w@./-]+\.js$/.test(q.url) || q.url.includes("..")) { r.writeHead(404); return r.end(); }
+  if (!/^\/(src|node_modules\/@noble|node_modules\/@simplewebauthn\/browser\/esm)\/[\w@./-]+\.js$/.test(q.url) || q.url.includes("..")) { r.writeHead(404); return r.end(); }
   r.writeHead(200, { "content-type": "text/javascript" });
   r.end(readFileSync(new URL(`.${q.url}`, root)));
 });
@@ -48,10 +54,10 @@ try {
 
   // The database: what a server keeps per credential. No public key column.
   const db = new Map();
-  const register = async (algs) => {
+  const register = async (algs, via = "register") => {
     const options = await generateRegistrationOptions({ rpName: "demo", rpID: "localhost", userName: "alice", supportedAlgorithmIDs: algs, authenticatorSelection: { residentKey: "required", userVerification: "required" } });
     options.extensions = { ...options.extensions, ...PQ_EXTENSION };
-    const response = await p.evaluate((o) => window.register(o), options);
+    const response = await p.evaluate(([f, o]) => window[f](o), [via, options]);
     assert.equal(response.clientExtensionResults.prf?.results, undefined, "the PRF output is not sent");
     const v = await verifyRegistrationResponse({ response, expectedChallenge: options.challenge, expectedOrigin: origin, expectedRPID: "localhost" });
     assert.equal(v.verified, true);
@@ -64,10 +70,10 @@ try {
 
   let recorded; // the last real login as it crossed the wire, for the replay attack below
   // The server's login handler. `forge` stands in for the browser, as an attacker would.
-  const login = async (id, forge) => {
+  const login = async (id, forge, via = "login") => {
     const options = await generateAuthenticationOptions({ rpID: "localhost", allowCredentials: id ? [{ id }] : [], userVerification: "required" });
     options.extensions = PQ_EXTENSION;
-    const response = forge ? await forge(options) : await p.evaluate((o) => window.login(o), options);
+    const response = forge ? await forge(options) : await p.evaluate(([f, o]) => window[f](o), [via, options]);
     if (!forge) recorded = response;
     const row = db.get(response.id);
     const publicKey = await reveal(row.record, response.response, { secret });
@@ -132,6 +138,16 @@ try {
   assert.deepEqual(Object.keys(db.get(rs256).record).sort(), ["alg", "pq", "sealed", "v"]);
   assert.deepEqual(await login(rs256), { verified: true, quantumSafe: true, id: rs256 }, "RS256 through the sealed key, ML-DSA-44 verified");
   console.log("RS256 login: sealed key, ML-DSA-44 signature verified");
+
+  // The same flow through @simplewebauthn/browser, whose registration JSON
+  // also carries authenticatorData.
+  // Chromium's virtual authenticator refuses a fourth passkey in this run, so
+  // this flow gets a fresh one.
+  await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
+  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true } });
+  const viaLib = await register([-7], "libRegister");
+  assert.deepEqual(await login(viaLib, undefined, "libLogin"), { verified: true, quantumSafe: true, id: viaLib }, "@simplewebauthn/browser");
+  console.log("@simplewebauthn/browser: enrolled at registration, ES256 and ML-DSA-44 verified at login");
 
   // The browser reaches a post-quantum-only TLS server.
   const tls = await browser.newPage({ ignoreHTTPSErrors: true });

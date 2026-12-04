@@ -148,10 +148,17 @@ const credential = await navigator.credentials.get({ publicKey: PublicKeyCredent
 await fetch("/login", { method: "POST", body: JSON.stringify(await withPqProof(credential)) });
 ```
 
-It also accepts the JSON from `@simplewebauthn/browser`. That library passes `extensions`
-to the browser unchanged, so turn the PRF salt (`extensions.prf.eval.first`, base64url) into
-bytes before you call `startAuthentication` or `startRegistration`; otherwise the browser
-rejects the request.
+It also accepts the JSON from `@simplewebauthn/browser` (tested with 14.0). That library
+passes `extensions` to the browser unchanged, so turn the PRF salt into bytes first, or the
+browser rejects the request:
+
+```js
+import { startAuthentication } from "@simplewebauthn/browser";
+
+const salt = options.extensions.prf.eval.first.replace(/-/g, "+").replace(/_/g, "/");
+options.extensions.prf.eval.first = Uint8Array.from(atob(salt), (c) => c.charCodeAt(0));
+const response = await withPqProof(await startAuthentication({ optionsJSON: options }));
+```
 
 What the results mean:
 
