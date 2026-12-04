@@ -114,7 +114,8 @@ async function run(kind) {
     show();
     if (r.history) history(r.history);
     const failed = steps.some((s) => s.state === "fail"), warned = steps.some((s) => s.state === "warn");
-    if (kind === "register") {
+    if (r.limit) verdict("warn", "Demo limit reached", "Cloudflare's free tier for this demo ran out for today. Try again tomorrow.");
+    else if (kind === "register") {
       if (failed) verdict("fail", "Setup failed", "See the red step above.");
       else verdict(warned ? "warn" : "ok", "Passkey set up", warned ? "Sign in once to enroll the ML-DSA-44 key." : "Now sign in, also from your other devices.");
       if (r.ok) localStorage.setItem("pqp-test-registered", "1");

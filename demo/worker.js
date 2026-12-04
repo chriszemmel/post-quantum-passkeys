@@ -7,6 +7,9 @@ import { unb64url, equal, concat } from "../src/util.js";
 import PAGE from "./dist/page.html";
 
 const enc = new TextEncoder();
+// Cloudflare's free plan allows a fixed number of KV reads and writes per day.
+const LIMIT = "The demo hit today's free Cloudflare limit. Try again tomorrow.";
+const isLimit = (e) => /limit exceeded|too many requests|\b429\b/i.test(String(e?.message || e));
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 async function macKey(env) {
@@ -78,7 +81,14 @@ async function registerVerify(env, request, body) {
   else if (pq.reason === "pq-missing") s.warn("No ML-DSA-44 key yet", "This passkey gives its PRF output only at login (normal on some devices). The key is enrolled at the first login.");
   else { s.fail("ML-DSA-44 key", PQ_REASON[pq.reason] ?? pq.reason); return s; }
   const ua = request.headers.get("user-agent") ?? "";
-  await env.DB.put(`cred:${credential.id}`, JSON.stringify({ record, counter: credential.counter, created: new Date().toISOString(), history: [{ at: new Date().toISOString(), kind: "Setup", device: device(ua), attachment: body.authenticatorAttachment ?? null, ok: true, quantumSafe: !!record.pq }] }), { expirationTtl: 60 * 60 * 24 * 30 });
+  try {
+    await env.DB.put(`cred:${credential.id}`, JSON.stringify({ record, counter: credential.counter, created: new Date().toISOString(), history: [{ at: new Date().toISOString(), kind: "Setup", device: device(ua), attachment: body.authenticatorAttachment ?? null, ok: true, quantumSafe: !!record.pq }] }), { expirationTtl: 60 * 60 * 24 * 30 });
+  } catch (e) {
+    if (!isLimit(e)) throw e;
+    s.fail("Saved on the server", `${LIMIT} Your new passkey was not stored here, so delete it in your password settings.`);
+    s.limit = true;
+    return s;
+  }
   s.id = credential.id;
   return s;
 }
@@ -89,14 +99,20 @@ async function loginVerify(env, request, body) {
   const challenge = await challengeOk(env, "login", body);
   if (!challenge) { s.fail("Challenge", "Expired or unknown. Reload the page and try again."); return s; }
   const key = `cred:${body.id}`;
-  const row = await env.DB.get(key, "json");
+  let row;
+  try { row = await env.DB.get(key, "json"); }
+  catch (e) { if (!isLimit(e)) throw e; s.fail("Known passkey", LIMIT); s.limit = true; return s; }
   if (!row) { s.fail("Known passkey", "This passkey is not set up here. If you just created it on another device, wait a minute and try again."); return s; }
   s.ok("Known passkey", `Set up on ${row.created.slice(0, 10)}.`);
   const ua = request.headers.get("user-agent") ?? "";
   const entry = { at: new Date().toISOString(), kind: "Login", device: device(ua), attachment: body.authenticatorAttachment ?? null, ok: false, quantumSafe: false };
   const finish = async () => {
     row.history = [entry, ...row.history].slice(0, 30);
-    await env.DB.put(key, JSON.stringify(row), { expirationTtl: 60 * 60 * 24 * 30 });
+    try { await env.DB.put(key, JSON.stringify(row), { expirationTtl: 60 * 60 * 24 * 30 }); }
+    catch (e) {
+      if (!isLimit(e)) throw e;
+      s.warn("History not saved", `${LIMIT} The checks above still ran in full.`);
+    }
     s.history = row.history;
     s.id = body.id;
     return s;
@@ -150,16 +166,17 @@ export default {
         }
         case "/api/register/verify": {
           const s = await registerVerify(env, request, body);
-          return json({ steps: s.list, ok: !s.failed, id: s.id });
+          return json({ steps: s.list, ok: !s.failed, id: s.id, limit: !!s.limit });
         }
         case "/api/login/verify": {
           const s = await loginVerify(env, request, body);
-          return json({ steps: s.list, ok: !s.failed, history: s.history ?? [] });
+          return json({ steps: s.list, ok: !s.failed, history: s.history ?? [], limit: !!s.limit });
         }
         default:
           return json({ error: "not found" }, 404);
       }
     } catch (e) {
+      if (isLimit(e)) return json({ error: LIMIT }, 503);
       return json({ error: `Server error: ${String(e?.message || e)}` }, 500);
     }
   },
